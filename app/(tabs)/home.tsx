@@ -8,6 +8,7 @@ import { conAlfa, useTema } from "@/contexts/ThemeContext";
 import { useMargenSuperior } from "@/hooks/use-margen-superior";
 import { Evento, obtenerEventosDeHoy } from "@/lib/eventos";
 import { formatearHora, hoyLocal } from "@/lib/fechas";
+import { formatearEntrada } from "@/lib/precio";
 import { supabase } from "@/lib/supabase";
 import {
   cargarSugerencias,
@@ -1378,10 +1379,13 @@ function TarjetaGrid({ hito }: { hito: Hito }) {
         </Text>
       )}
 
-      <Text style={styles.precioGrid}>
-        {hito.precio && hito.precio > 0
-          ? `Desde $${hito.precio.toFixed(2)}`
-          : "Gratis"}
+      <Text
+        style={[
+          styles.precioGrid,
+          hito.precio === null && { color: colores.textoSecundario },
+        ]}
+      >
+        {formatearEntrada(hito.precio)}
       </Text>
     </TouchableOpacity>
   );

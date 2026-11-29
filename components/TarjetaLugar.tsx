@@ -1,4 +1,5 @@
 import { useTema } from "@/contexts/ThemeContext";
+import { formatearEntrada } from "@/lib/precio";
 import { router } from "expo-router";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
@@ -38,15 +39,11 @@ export function obtenerImagenPrincipal(hito: Pick<LugarTarjeta, "hito_imagenes">
   return require("@/assets/images/logo.png");
 }
 
-// null si el lugar no tiene precio (o no se consultó); "Gratis" si es 0
-function textoPrecio(precio: number | null | undefined) {
-  if (precio === null || precio === undefined) return null;
-  return precio > 0 ? `Desde $${precio.toFixed(2)}` : "Gratis";
-}
-
 export default function TarjetaLugar({ hito }: Readonly<{ hito: LugarTarjeta }>) {
   const { colores } = useTema();
-  const precio = textoPrecio(hito.precio);
+  // undefined = la pantalla no consultó el precio (p. ej. Oculto): no se muestra
+  const precio =
+    hito.precio === undefined ? null : formatearEntrada(hito.precio);
 
   return (
     <TouchableOpacity
@@ -83,7 +80,16 @@ export default function TarjetaLugar({ hito }: Readonly<{ hito: LugarTarjeta }>)
           </Text>
         )}
 
-        {precio && <Text style={styles.precioLugar}>{precio}</Text>}
+        {precio && (
+          <Text
+            style={[
+              styles.precioLugar,
+              hito.precio === null && { color: colores.textoSecundario },
+            ]}
+          >
+            {precio}
+          </Text>
+        )}
       </View>
     </TouchableOpacity>
   );

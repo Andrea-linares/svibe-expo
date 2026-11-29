@@ -2,6 +2,7 @@ import Toast from "@/components/Toast";
 import { COLOR_FAVORITOS } from "@/constants/theme";
 import { useTema } from "@/contexts/ThemeContext";
 import { useFavoritos } from "@/hooks/use-favoritos";
+import { formatearEntrada } from "@/lib/precio";
 import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
@@ -250,8 +251,13 @@ export default function FavoritosScreen() {
                   {item.direccion_referencia}
                 </Text>
               )}
-              <Text style={styles.precio}>
-                {item.precio && item.precio > 0 ? `Desde $${item.precio.toFixed(2)}` : "Gratis"}
+              <Text
+                style={[
+                  styles.precio,
+                  item.precio === null && { color: colores.textoSecundario },
+                ]}
+              >
+                {formatearEntrada(item.precio)}
               </Text>
             </View>
             <TouchableOpacity

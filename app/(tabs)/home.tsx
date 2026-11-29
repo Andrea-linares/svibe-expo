@@ -54,7 +54,6 @@ type Categoria = {
 
 const OPCIONES_MENU = [
   "Favoritos",
-  "Descargas",
   "Logros",
   "Retos",
   "Quiz",
@@ -908,12 +907,6 @@ export default function HomeScreen() {
                 texto="Favoritos"
                 colores={colores}
                 onPress={() => seleccionarOpcionMenu("Favoritos")}
-              />
-              <ItemMenu
-                icono="download-outline"
-                texto="Descargas"
-                colores={colores}
-                onPress={() => seleccionarOpcionMenu("Descargas")}
               />
               <ItemMenu
                 icono="options-outline"

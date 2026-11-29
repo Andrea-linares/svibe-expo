@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +27,27 @@ function fechaDeHoy() {
   return `${hoy.getDate()} de ${MESES[hoy.getMonth()]} de ${hoy.getFullYear()}`;
 }
 
+// "Hace 5 min", "Hace 3 h", "Hace 2 días", "Hace 1 mes", "Hace 1 año"
+function tiempoTranscurrido(fechaIso: string) {
+  const minutos = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(fechaIso).getTime()) / 60000),
+  );
+  if (minutos < 1) return "Hace un momento";
+  if (minutos < 60) return `Hace ${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return `Hace ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  if (dias < 30) return `Hace ${dias} ${dias === 1 ? "día" : "días"}`;
+  const meses = Math.floor(dias / 30);
+  if (meses < 12) return `Hace ${meses} ${meses === 1 ? "mes" : "meses"}`;
+  const anios = Math.floor(meses / 12);
+  return `Hace ${anios} ${anios === 1 ? "año" : "años"}`;
+}
+
+type TipoActividad = "reportes" | "hito" | "usuario";
+type Actividad = { tipo: TipoActividad; descripcion: string; fecha: string };
+
 export default function AdminDashboardScreen() {
   const { colores, esOscuro, alternarTema } = useTema();
   const insets = useSafeAreaInsets();
@@ -36,17 +58,30 @@ export default function AdminDashboardScreen() {
   const [totalEventos, setTotalEventos] = useState(0);
   const [totalForo, setTotalForo] = useState(0);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [actividad, setActividad] = useState<Actividad[]>([]);
+  // Tablas cuya consulta falló (p. ej. por RLS); se avisa en vez de inventar datos
+  const [erroresCarga, setErroresCarga] = useState<string[]>([]);
+  const [refrescando, setRefrescando] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      async function cargar() {
-        const [usuarios, hitos, reportes, eventos, resenas, comentarios] =
-          await Promise.all([
+  const cargar = useCallback(async () => {
+        const [
+          usuarios,
+          hitos,
+          reportes,
+          eventos,
+          resenas,
+          comentarios,
+          ultimoReporte,
+          ultimoHito,
+          ultimoUsuario,
+        ] = await Promise.all([
           supabase.from("perfiles").select("*", { count: "exact", head: true }),
           supabase.from("hitos").select("*", { count: "exact", head: true }),
+          // Solo los que siguen pendientes de revisión
           supabase
             .from("reportes_problemas")
-            .select("*", { count: "exact", head: true }),
+            .select("*", { count: "exact", head: true })
+            .eq("estado", "pendiente"),
           // Eventos próximos = activos: publicados y con fecha de hoy o futura
           supabase
             .from("eventos")
@@ -58,18 +93,108 @@ export default function AdminDashboardScreen() {
           supabase
             .from("foro_comentarios")
             .select("*", { count: "exact", head: true }),
+          // Actividad reciente: el más reciente de cada tipo
+          supabase
+            .from("reportes_problemas")
+            .select("creado_en")
+            .eq("estado", "pendiente")
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from("hitos")
+            .select("nombre, creado_en, categorias(nombre)")
+            .not("creado_en", "is", null)
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from("perfiles")
+            .select("nombre, fecha_registro")
+            .not("fecha_registro", "is", null)
+            .order("fecha_registro", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
         ]);
 
+        const errores: string[] = [];
+        const revisar = (nombre: string, r: { error: { message: string } | null }) => {
+          if (r.error) {
+            console.error(`Error cargando ${nombre}:`, r.error);
+            errores.push(`${nombre}: ${r.error.message}`);
+          }
+        };
+        revisar("usuarios", usuarios);
+        revisar("hitos", hitos);
+        revisar("reportes", reportes);
+        revisar("eventos", eventos);
+        revisar("reseñas del foro", resenas);
+        revisar("comentarios del foro", comentarios);
+        revisar("último reporte", ultimoReporte);
+        revisar("último hito", ultimoHito);
+        revisar("último usuario", ultimoUsuario);
+
+        const pendientes = reportes.count ?? 0;
         setTotalUsuarios(usuarios.count ?? 0);
         setTotalHitos(hitos.count ?? 0);
-        setTotalReportes(reportes.count ?? 0);
+        setTotalReportes(pendientes);
         setTotalEventos(eventos.count ?? 0);
         setTotalForo((resenas.count ?? 0) + (comentarios.count ?? 0));
+
+        // Solo se agregan tarjetas con datos reales
+        const lista: Actividad[] = [];
+        if (pendientes > 0 && ultimoReporte.data?.creado_en) {
+          lista.push({
+            tipo: "reportes",
+            descripcion:
+              pendientes === 1
+                ? "Hay 1 reporte que requiere revisión."
+                : `Hay ${pendientes} reportes que requieren revisión.`,
+            fecha: ultimoReporte.data.creado_en,
+          });
+        }
+        if (ultimoHito.data?.creado_en) {
+          const cat: any = ultimoHito.data.categorias;
+          const nombreCategoria = Array.isArray(cat) ? cat[0]?.nombre : cat?.nombre;
+          lista.push({
+            tipo: "hito",
+            descripcion: nombreCategoria
+              ? `Se agregó «${ultimoHito.data.nombre}» en la categoría '${nombreCategoria}'.`
+              : `Se agregó «${ultimoHito.data.nombre}».`,
+            fecha: ultimoHito.data.creado_en,
+          });
+        }
+        if (ultimoUsuario.data?.fecha_registro) {
+          lista.push({
+            tipo: "usuario",
+            descripcion: ultimoUsuario.data.nombre
+              ? `Se unió ${ultimoUsuario.data.nombre} a la plataforma.`
+              : "Se unió un nuevo usuario a la plataforma.",
+            fecha: ultimoUsuario.data.fecha_registro,
+          });
+        }
+        // De la más reciente a la más antigua
+        lista.sort(
+          (a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime(),
+        );
+
+        setActividad(lista);
+        setErroresCarga(errores);
         setCargando(false);
-      }
+  }, []);
+
+  // Se recarga cada vez que se vuelve a esta pantalla
+  useFocusEffect(
+    useCallback(() => {
       cargar();
-    }, []),
+    }, [cargar]),
   );
+
+  async function refrescar() {
+    setRefrescando(true);
+    await cargar();
+    setRefrescando(false);
+  }
 
   async function cerrarSesion() {
     setMenuVisible(false);
@@ -85,34 +210,33 @@ export default function AdminDashboardScreen() {
     );
   }
 
-  // TODO: reemplazar por datos reales cuando exista una fuente de actividad reciente.
-  // Datos de ejemplo (mock), sin lógica de backend.
-  const actividadReciente = [
-    {
+  // Apariencia de cada tipo de actividad (los datos vienen de Supabase)
+  const estiloActividad = {
+    reportes: {
       icono: "alert" as const,
       color: colores.panelRosa,
       titulo: "Nuevos reportes",
-      descripcion: "Hay 5 reportes que requieren revisión.",
-      tiempo: "Hace 2 h",
       ruta: "/admin/reportes" as const,
     },
-    {
+    hito: {
       icono: "location" as const,
       color: colores.panelDorado,
       titulo: "Hito cultural registrado",
-      descripcion: "Se agregó un nuevo hito en la categoría 'Museos'.",
-      tiempo: "Hace 4 h",
       ruta: "/admin/hitos" as const,
     },
-    {
+    usuario: {
       icono: "people" as const,
       color: colores.panelAzul,
       titulo: "Nuevo usuario registrado",
-      descripcion: "Se unió un nuevo usuario a la plataforma.",
-      tiempo: "Hace 6 h",
       ruta: "/admin/usuarios" as const,
     },
-  ];
+  };
+  const actividadReciente = actividad.map((a) => ({
+    ...estiloActividad[a.tipo],
+    clave: a.tipo,
+    descripcion: a.descripcion,
+    tiempo: tiempoTranscurrido(a.fecha),
+  }));
 
   const estiloTarjeta = {
     backgroundColor: colores.panelTarjeta,
@@ -132,6 +256,14 @@ export default function AdminDashboardScreen() {
           { paddingTop: insets.top + 16 },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refrescando}
+            onRefresh={refrescar}
+            tintColor={colores.panelAzul}
+            colors={[colores.panelAzul]}
+          />
+        }
       >
         {/* Encabezado */}
         <View style={styles.filaEncabezado}>
@@ -273,9 +405,30 @@ export default function AdminDashboardScreen() {
         </View>
 
         <View style={[styles.tarjetaLista, estiloTarjeta]}>
+          {/* Sin datos o con error: se dice tal cual, sin inventar tarjetas */}
+          {actividadReciente.length === 0 && erroresCarga.length === 0 && (
+            <View style={styles.filaActividad}>
+              <Text
+                style={[
+                  styles.descripcionFila,
+                  { color: colores.panelTextoSecundario },
+                ]}
+              >
+                No hay actividad reciente.
+              </Text>
+            </View>
+          )}
+          {erroresCarga.length > 0 && (
+            <View style={styles.filaActividad}>
+              <Text style={[styles.descripcionFila, { color: colores.panelRosa }]}>
+                No se pudieron cargar algunos datos (¿permisos?):{"\n"}
+                {erroresCarga.join("\n")}
+              </Text>
+            </View>
+          )}
           {actividadReciente.map((item, indice) => (
             <TouchableOpacity
-              key={item.titulo}
+              key={item.clave}
               style={[
                 styles.filaActividad,
                 indice > 0 && {

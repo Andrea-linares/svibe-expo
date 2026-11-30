@@ -79,7 +79,7 @@ function limiteCategoria(nombre: string) {
    ========================================================= */
 
 export default function QuizScreen() {
-  const { colores } = useTema();
+  const { colores, esOscuro } = useTema();
 
   // Margen del encabezado: 45 como mínimo (Android igual) y bajo la barra de estado en iPhone
   const margenSuperior = useMargenSuperior(45);
@@ -102,6 +102,9 @@ export default function QuizScreen() {
   const [cargando, setCargando] = useState(true);
   const [cargandoQuiz, setCargandoQuiz] = useState(false);
   const [guardando, setGuardando] = useState(false);
+
+  // Sin sesión: en el resultado no se muestran puntos ni el acceso a Niveles
+  const [esInvitado, setEsInvitado] = useState(false);
 
   const [pantalla, setPantalla] = useState<
     "categorias" | "configuracion" | "quiz" | "resultado"
@@ -1524,6 +1527,8 @@ export default function QuizScreen() {
       const { data: sesion } =
         await supabase.auth.getUser();
 
+      setEsInvitado(!sesion?.user);
+
       if (sesion?.user) {
         const { error } =
           await supabase
@@ -2738,17 +2743,19 @@ export default function QuizScreen() {
             }
           </Text>
 
-          <Text
-            style={[
-              styles.puntos,
-              {
-                color:
-                  colores.textoSecundario,
-              },
-            ]}
-          >
-            +{puntos} puntos
-          </Text>
+          {!esInvitado && (
+            <Text
+              style={[
+                styles.puntos,
+                {
+                  color:
+                    colores.textoSecundario,
+                },
+              ]}
+            >
+              +{puntos} puntos
+            </Text>
+          )}
         </View>
 
         <Text
@@ -2920,24 +2927,49 @@ export default function QuizScreen() {
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={
-            styles.botonSecundario
-          }
-          onPress={() =>
-            router.push(
-              "/niveles"
-            )
-          }
-        >
-          <Text
+        {esInvitado ? (
+          // Invitado: mismo botón "Iniciar sesión" que retos.tsx e insignias.tsx
+          <View style={styles.bloqueInvitado}>
+            <Text
+              style={[
+                styles.textoInvitado,
+                { color: colores.textoSecundario },
+              ]}
+            >
+              Inicia sesión para guardar tus puntos y subir de nivel.
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.botonIniciarSesion,
+                { backgroundColor: esOscuro ? "#5B9BD5" : "#3B6FA0" },
+              ]}
+              onPress={() => router.push("/login")}
+            >
+              <Text style={styles.textoBotonIniciarSesion}>
+                Iniciar sesión
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity
             style={
-              styles.textoBotonSecundario
+              styles.botonSecundario
+            }
+            onPress={() =>
+              router.push(
+                "/niveles"
+              )
             }
           >
-            Ver mis niveles
-          </Text>
-        </TouchableOpacity>
+            <Text
+              style={
+                styles.textoBotonSecundario
+              }
+            >
+              Ver mis niveles
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     );
   }
@@ -3156,6 +3188,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
   },
+
+  // Invitado (mismos estilos que retos.tsx e insignias.tsx)
+  bloqueInvitado: { alignItems: "center", marginTop: 20 },
+  textoInvitado: { fontSize: 14, textAlign: "center", marginBottom: 20 },
+  botonIniciarSesion: { paddingHorizontal: 28, paddingVertical: 12, borderRadius: 24 },
+  textoBotonIniciarSesion: { color: "#fff", fontWeight: "600" },
 
   progresoContainer: {
     marginBottom: 18,

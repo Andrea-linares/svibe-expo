@@ -23,7 +23,10 @@ type Progreso = {
 };
 
 export default function NivelesScreen() {
-  const { colores } = useTema();
+  const { colores, esOscuro } = useTema();
+
+  // Mismo color de acento que el botón de invitado de Retos y Logros
+  const colorAcento = esOscuro ? "#5B9BD5" : "#3B6FA0";
 
   // Margen del encabezado: 45 como mínimo (Android igual) y bajo la barra de estado en iPhone
   const margenSuperior =
@@ -31,6 +34,9 @@ export default function NivelesScreen() {
 
   const [progreso, setProgreso] =
     useState<Progreso | null>(null);
+
+  const [usuarioId, setUsuarioId] =
+    useState<string | null>(null);
 
   const [lugaresVisitados, setLugaresVisitados] =
     useState(0);
@@ -51,12 +57,15 @@ export default function NivelesScreen() {
           await supabase.auth.getUser();
 
         if (!sesion?.user) {
+          setUsuarioId(null);
           setProgreso(null);
           return;
         }
 
         const usuarioId =
           sesion.user.id;
+
+        setUsuarioId(usuarioId);
 
         const { data: progresoData } =
           await supabase
@@ -235,6 +244,26 @@ export default function NivelesScreen() {
         >
           Cargando tu progreso...
         </Text>
+      </View>
+    );
+  }
+
+  // ---- Invitado / sin sesión (mismo patrón que retos.tsx e insignias.tsx) ----
+  if (!usuarioId) {
+    return (
+      <View style={[styles.centradoInvitado, { backgroundColor: colores.fondo }]}>
+        <Text style={[styles.tituloInvitado, { color: colores.texto }]}>
+          Estás como invitado
+        </Text>
+        <Text style={[styles.textoInvitado, { color: colores.textoSecundario }]}>
+          Inicia sesión para ver tu nivel y tu progreso.
+        </Text>
+        <TouchableOpacity
+          style={[styles.botonIniciarSesion, { backgroundColor: colorAcento }]}
+          onPress={() => router.push("/login")}
+        >
+          <Text style={styles.textoBotonIniciarSesion}>Iniciar sesión</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -728,6 +757,18 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 15,
   },
+
+  // Invitado (mismos estilos que retos.tsx e insignias.tsx)
+  centradoInvitado: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 32,
+  },
+  tituloInvitado: { fontSize: 20, fontWeight: "bold", marginBottom: 8 },
+  textoInvitado: { fontSize: 14, textAlign: "center", marginBottom: 20 },
+  botonIniciarSesion: { paddingHorizontal: 28, paddingVertical: 12, borderRadius: 24 },
+  textoBotonIniciarSesion: { color: "#fff", fontWeight: "600" },
 
   encabezado: {
     marginTop: 45,
